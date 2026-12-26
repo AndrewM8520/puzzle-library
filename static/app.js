@@ -490,11 +490,13 @@ function addPhoto(file) {
     }
     check();
     fill(mine, found);
+    const unnamed = found.title && !found.title_printed && !mine.touched.has("title")
+      ? " It couldn't read a name on the box, so this one only describes the picture." : "";
     mine.boxOnly = found.shows === "box";
     mine.seen = photos.scaleQuad(found.gaps, source.width / forClaude.width);
     const quad = photos.scaleQuad(found.corners, source.width / forClaude.width);
     if (!photos.isQuad(quad, source.width, source.height)) {
-      return say(`Filled in from the box. Choose Fix the crop to straighten the picture.${undated}`);
+      return say(`Filled in from the box.${unnamed} Choose Fix the crop to straighten the picture.${undated}`);
     }
     say("Straightening the picture");
     if (mine.boxOnly) await makePicture(mine, quad, check); // a lid hasn't got a table round its picture
@@ -507,7 +509,7 @@ function addPhoto(file) {
     }
     const gaps = field.unfinished.checked ? " It's marked as never finished."
       : mine.gaps.length ? ` It looks like ${mine.gaps.length === 1 ? "a piece is" : `${mine.gaps.length} pieces are`} missing, circled on the picture.` : "";
-    say(`Filled in from the photo. Fix anything that looks wrong.${gaps}${undated}`);
+    say(`Filled in from the photo. Fix anything that looks wrong.${unnamed}${gaps}${undated}`);
   }).finally(() => setTimeout(() => URL.revokeObjectURL(url), 1000));
 }
 
