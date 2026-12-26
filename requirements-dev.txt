@@ -1,0 +1,4 @@
+# Only for the tests and the linter. The app itself has no dependencies.
+# Keep ruff's version the same as the rev in .pre-commit-config.yaml.
+pytest==9.2.0
+ruff==0.17.8

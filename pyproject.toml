@@ -1,0 +1,11 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+
+[tool.ruff.lint]
+# The rules that find real mistakes, plus import order. The code is laid out by hand.
+select = ["E", "F", "W", "I", "B"]
