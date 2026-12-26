@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Puzzle library</title>
+  <meta name="theme-color" content="#f7d56e" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#2b1d3a" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Puzzles">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="head">
+      <div>
+        <h1>Puzzle library</h1>
+        <p class="count" id="count" aria-live="polite"></p>
+      </div>
+      <button class="btn" id="add" type="button">Add</button>
+    </header>
+
+    <p class="offline" id="offline" role="status" hidden>Can't reach the puzzle library. Check the Wi-Fi, or that Tailscale is on.</p>
+
+    <div class="views" role="group" aria-label="Show">
+      <button type="button" data-view="all">All puzzles</button>
+      <button type="button" data-view="competitions">Competitions</button>
+    </div>
+    <input class="find" id="find" type="search" aria-label="Find a puzzle" placeholder="Have I done this one?" autocomplete="off" enterkeyhint="search">
+    <div class="sort" id="sort" role="group" aria-label="Arrange by">
+      <button type="button" data-by="brand">Brand</button>
+      <button type="button" data-by="theme">Theme</button>
+      <button type="button" data-by="year">Year</button>
+      <button type="button" data-by="pieces">Pieces</button>
+      <button type="button" data-by="rating">Rating</button>
+      <button type="button" data-by="title">A to Z</button>
+    </div>
+    <button class="to-check" id="to-check" type="button" hidden></button>
+
+    <div id="shelves"></div>
+  </main>
+
+  <!-- One puzzle -->
+  <dialog id="puzzle" class="sheet" aria-labelledby="p-title">
+    <div class="bar">
+      <button class="link" type="button" data-do="close">Back</button>
+      <button class="link" type="button" data-do="edit">Edit</button>
+    </div>
+    <div class="question" id="p-question" hidden>
+      <p></p>
+      <div class="acts">
+        <button class="btn" type="button" data-do="fine">Yes, that's right</button>
+        <button class="btn line" type="button" data-do="edit">Fix it</button>
+      </div>
+    </div>
+    <div class="lid" id="p-lid">
+      <div class="picture"><img id="p-picture" alt=""><div class="rings" id="p-rings" hidden></div></div>
+      <div class="lid-text">
+        <h2 id="p-title"></h2>
+        <strong id="p-pieces"></strong>
+      </div>
+    </div>
+    <dl class="facts" id="p-facts"></dl>
+    <div class="acts">
+      <button class="btn line" type="button" data-do="gaps" hidden>Show the gaps</button>
+      <button class="btn line" type="button" data-do="photo" hidden>Show the whole photo</button>
+      <button class="btn line" type="button" data-do="find-link" hidden>Find it online</button>
+      <button class="btn line" type="button" data-do="remove">Remove</button>
+    </div>
+  </dialog>
+
+  <!-- Add or edit -->
+  <dialog id="editor" class="sheet" aria-labelledby="e-title">
+    <div class="bar">
+      <h2 id="e-title">Add a puzzle</h2>
+      <button class="link" type="button" data-do="close">Cancel</button>
+    </div>
+    <form id="form" novalidate>
+      <div class="shot">
+        <div class="photo" id="e-photo">
+          <span>Take or choose a photo</span>
+          <img alt="" hidden>
+          <div class="rings" id="e-rings" hidden></div>
+          <!-- Not image/heic: listing it makes some iPhones turn every photo into one -->
+          <input type="file" id="f-file" accept="image/*" aria-label="Take or choose a photo">
+        </div>
+        <div class="acts photo-acts" id="e-photo-acts" hidden>
+          <button class="btn line" type="button" data-do="crop">Fix the crop</button>
+          <button class="btn line" type="button" data-do="another">Use another photo</button>
+        </div>
+        <p class="status" id="e-status" role="status"></p>
+      </div>
+
+      <div>
+        <label class="field"><b>What's it called?</b>
+          <input type="text" id="f-title" maxlength="150" autocomplete="off"></label>
+
+        <fieldset class="field"><legend>How many pieces?</legend>
+          <div class="chips" id="f-pieces"></div></fieldset>
+
+        <fieldset class="field"><legend>Brand</legend>
+          <div class="chips" id="f-brand"></div></fieldset>
+
+        <fieldset class="field"><legend>Theme</legend>
+          <div class="chips" id="f-theme"></div></fieldset>
+
+        <label class="field"><b id="e-when">Finished on</b>
+          <input type="date" id="f-finished"></label>
+
+        <label class="check field"><input type="checkbox" id="f-unfinished">
+          <b>Never finished this one</b></label>
+
+        <fieldset class="field"><legend>Out of 10, how much did you like it?</legend>
+          <div class="chips ten" id="f-rating"></div></fieldset>
+
+        <fieldset class="field" id="e-missing"><legend>Any pieces missing?</legend>
+          <div class="chips" id="f-missing"></div></fieldset>
+
+        <label class="check field"><input type="checkbox" id="f-competition">
+          <b>This was a competition puzzle</b></label>
+        <div class="inset" id="e-competition" hidden>
+          <fieldset class="field"><legend>Time</legend>
+            <div class="time">
+              <label><input type="number" inputmode="numeric" min="0" max="99" id="f-hours"> hr</label>
+              <label><input type="number" inputmode="numeric" min="0" max="59" id="f-minutes"> min</label>
+              <label><input type="number" inputmode="numeric" min="0" max="59" id="f-seconds"> sec</label>
+            </div></fieldset>
+          <fieldset class="field"><legend>Solo or in a team?</legend>
+            <div class="chips" id="f-team"></div></fieldset>
+          <div class="field" id="e-members" hidden>
+            <label><b>Who was on the team?</b>
+              <input type="text" id="f-members" maxlength="200" autocomplete="off" autocapitalize="words" placeholder="Names, with commas between"></label>
+            <div class="chips" id="e-teammates"></div>
+          </div>
+          <label class="field"><b>Which competition? <small>(optional)</small></b>
+            <input type="text" id="f-event" maxlength="100" autocomplete="off"></label>
+        </div>
+
+        <fieldset class="field"><legend>Shape</legend>
+          <div class="chips" id="f-shape"></div></fieldset>
+
+        <label class="field"><b>Web page <small>(optional)</small></b>
+          <input type="text" inputmode="url" autocapitalize="off" autocomplete="off" id="f-link" maxlength="2000" placeholder="https://"></label>
+
+        <label class="field"><b>Notes <small>(optional)</small></b>
+          <textarea id="f-notes" rows="3" maxlength="1000"></textarea></label>
+
+        <p class="error" id="e-error" role="alert" hidden></p>
+        <button class="btn wide" id="save">Add to the library</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Straighten the picture by hand -->
+  <dialog id="cropper" class="sheet" aria-labelledby="c-title">
+    <div class="bar">
+      <h2 id="c-title">Fix the crop</h2>
+      <button class="link" type="button" data-do="close">Cancel</button>
+    </div>
+    <p class="hint">Drag each dot to a corner of the puzzle. The dot marked “top” goes on the picture's own top left corner.</p>
+    <div class="crop" id="c-area">
+      <img id="c-photo" alt="The photo" draggable="false">
+      <svg aria-hidden="true"><polygon id="c-line"/></svg>
+      <button type="button" class="dot first" aria-label="Top left corner"><span>top</span></button>
+      <button type="button" class="dot" aria-label="Top right corner"></button>
+      <button type="button" class="dot" aria-label="Bottom right corner"></button>
+      <button type="button" class="dot" aria-label="Bottom left corner"></button>
+      <canvas class="loupe" id="c-loupe" width="240" height="240" hidden></canvas>
+    </div>
+    <div class="acts">
+      <button class="btn line" type="button" data-do="turn">Turn</button>
+      <button class="btn" type="button" data-do="done">Done</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden>
+    <span></span>
+    <button type="button" hidden>Undo</button>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
