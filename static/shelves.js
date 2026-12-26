@@ -24,7 +24,8 @@ export function clock(seconds) {
   return hours ? `${hours}:${two(minutes)}:${two(seconds % 60)}` : `${minutes}:${two(seconds % 60)}`;
 }
 
-const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// Without apostrophes, because an iPhone types a curly one and plenty of people type none.
+const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f'’‘]/g, "").toLowerCase();
 
 /** How a title is filed: "The lighthouse at dusk" goes under L. */
 export const filed = (title) => plain(title).replace(/^(the|an?)\s+/, "").replace(/^[^\p{L}\p{N}]+/u, "");
@@ -40,6 +41,43 @@ export function search(puzzles, typed) {
       p.shape, p.notes, p.event, p.members].filter(Boolean).join(" "));
     return words.every((word) => about.includes(word));
   });
+}
+
+/** How many slips of the finger turn one word into another: a letter wrong, missing, extra or swapped. */
+function slips(a, b) {
+  let [before, last] = [[], Array.from({ length: b.length + 1 }, (_, j) => j)];
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
+    [before, last] = [last, row];
+  }
+  return last[b.length];
+}
+
+const SMALL_WORDS = new Set(["a", "an", "and", "at", "by", "in", "of", "on", "puzzle", "the", "to", "with"]);
+const wordsOf = (text) => plain(text).split(/[^\p{L}\p{N}]+/u).filter((word) => word && !SMALL_WORDS.has(word));
+
+/** What she may have meant when nothing matches: spelled a little differently, or with one word that
+ *  isn't there. In a shop, "no" has to mean no. */
+export function closest(puzzles, typed, most = 6) {
+  const words = wordsOf(typed);
+  const like = (word, others) => others.some((other) => other.startsWith(word)
+    // Numbers are exact, and a short word is too easily turned into another one
+    || (word.length > 3 && !/\d/.test(word) && slips(word, other) <= (word.length > 6 ? 2 : 1)));
+  const scored = puzzles.map((p) => {
+    const title = wordsOf(p.title);
+    const about = [...title, ...wordsOf(p.brand), String(p.pieces || "")];
+    const inTitle = words.filter((word) => like(word, title)).length;
+    return { p, inTitle, score: words.filter((word) => like(word, about)).length };
+  });
+  return scored
+    // Leaving a word out is only fair if what's left is in the name. The brand alone could be any of dozens.
+    .filter(({ score, inTitle }) => score && (score === words.length || (inTitle && score === words.length - 1)))
+    .sort((a, b) => b.score - a.score || b.inTitle - a.inTitle || newest(a.p, b.p))
+    .slice(0, most).map(({ p }) => p);
 }
 
 function group(puzzles, nameOf) {

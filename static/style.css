@@ -14,6 +14,7 @@
   --shade: rgba(92, 52, 10, .38);
   --bad: #9c1530;
   --round: 8px;
+  --arrow: url("/arrow-dark.svg");
   --text: "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif;
   --label: "Avenir Next Condensed", "Roboto Condensed", Bahnschrift, "Arial Narrow", system-ui, sans-serif;
 }
@@ -31,19 +32,22 @@
     --board-edge: #7d5a34;
     --shade: rgba(0, 0, 0, .5);
     --bad: #ffb3bd;
+    --arrow: url("/arrow-light.svg");
   }
 }
 
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; font-size: 17px; }
+/* On an iPhone or iPad this is the text size chosen in Settings, so every rem below follows it */
+@supports (-webkit-touch-callout: none) { html { font: -apple-system-body; } }
 body {
-  margin: 0; background: var(--wall); color: var(--ink); font: 17px/1.45 var(--text);
+  margin: 0; background: var(--wall); color: var(--ink); font: 1rem/1.45 var(--text);
   -webkit-tap-highlight-color: transparent;
 }
 h1, h2, h3, p, dl, dd { margin: 0; }
 h1, h2, .plate, .box, .lid strong { font-family: var(--label); font-stretch: condensed; font-weight: 800; }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 img { display: block; width: 100%; object-fit: cover; }
 :focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
@@ -52,7 +56,10 @@ img { display: block; width: 100%; object-fit: cover; }
   max-width: 560px; margin: 0 auto;
   padding: calc(16px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* The button drops to a line of its own, and fills it, when there isn't room beside the title */
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.head > div { flex: 1 1 18rem; }
+.head > .btn { flex: 1 1 11rem; min-height: 52px; }
 h1 { font-size: 2rem; line-height: 1.05; }
 .count { color: var(--dim); }
 .offline { margin-top: 12px; padding: 10px 14px; border-radius: var(--round); background: var(--ink); color: var(--wall); font-weight: 600; }
@@ -64,6 +71,7 @@ h1 { font-size: 2rem; line-height: 1.05; }
   background: var(--action); color: var(--on-action); font-weight: 700;
 }
 .btn.line { background: none; color: inherit; box-shadow: inset 0 0 0 2px currentColor; }
+.btn.bad, .link.bad { color: var(--bad); }
 .btn.wide { width: 100%; }
 .btn:disabled { opacity: .55; cursor: default; }
 .link {
@@ -72,8 +80,8 @@ h1 { font-size: 2rem; line-height: 1.05; }
 }
 .acts { display: flex; flex-wrap: wrap; gap: 10px; }
 
-input[type=text], input[type=search], input[type=date], input[type=number], textarea {
-  display: block; width: 100%; min-height: 48px; padding: 10px 14px; font-size: 17px;
+input[type=text], input[type=search], input[type=date], input[type=number], select, textarea {
+  display: block; width: 100%; min-height: 48px; padding: 10px 14px; font-size: 1rem;
   border: 1.5px solid var(--edge); border-radius: var(--round); background: var(--field); color: var(--ink);
   -webkit-appearance: none; appearance: none;
 }
@@ -81,21 +89,30 @@ input[type=text], input[type=search], input[type=date], input[type=number], text
 
 /* ------------------------------------------------------------------ arranging */
 
-.views { display: grid; grid-template-columns: 1fr 1fr; margin-top: 14px; border-bottom: 2px solid var(--ink); }
+/* One above the other on a phone, side by side on an iPad */
+.tools { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 24px; margin-top: 14px; }
+.tools > * { flex: 1 1 15rem; }
+.views { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 2px solid var(--ink); }
 .views button {
   min-height: 46px; border: 0; background: none; font-weight: 700; color: var(--dim);
   border-radius: var(--round) var(--round) 0 0;
 }
 .views button[aria-pressed=true] { background: var(--ink); color: var(--wall); }
-.find { margin-top: 14px; }
-.sort { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 10px; }
-.sort button { min-height: 44px; border: 0; background: none; border-radius: var(--round); font-weight: 600; }
-.sort button[aria-pressed=true] { background: var(--action); color: var(--on-action); }
+.sort { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+.sort span { flex: none; }
+.sort select {
+  flex: 1; padding-right: 40px; font-weight: 700; text-overflow: ellipsis; cursor: pointer;
+  background: var(--field) var(--arrow) no-repeat right 14px center;
+}
 .to-check {
   width: 100%; min-height: 48px; margin-top: 12px; padding: 8px 14px; text-align: left; font-weight: 700;
   border: 2px dashed currentColor; border-radius: var(--round); background: none;
 }
+.to-check small { display: block; font-weight: 400; }
 .none { padding: 36px 0; text-align: center; }
+.late { animation: late 8s; }
+@keyframes late { from, 99% { opacity: 0; } }
+#see-removed { display: block; margin: 0 auto; }
 .none .btn { margin-top: 16px; }
 
 /* ------------------------------------------------------------------ shelves */
@@ -120,6 +137,8 @@ input[type=text], input[type=search], input[type=date], input[type=number], text
 .box small { display: block; font: 600 .92rem/1.2 var(--text); }
 .box > b { position: relative; z-index: 1; font-weight: inherit; }
 .box:focus-visible { z-index: 2; }
+.box.new { z-index: 2; outline: 4px solid var(--action); outline-offset: 2px; animation: new 6s forwards; }
+@keyframes new { 80% { outline-color: var(--action); } to { outline-color: transparent; } }
 .small { width: 76%; min-height: 50px; }
 .medium { width: 89%; min-height: 56px; }
 .large { width: 100%; min-height: 62px; }
@@ -135,16 +154,23 @@ input[type=text], input[type=search], input[type=date], input[type=number], text
 /* ------------------------------------------------------------------ sheets */
 
 .sheet {
+  --top: calc(12px + env(safe-area-inset-top));
+  --bottom: calc(32px + env(safe-area-inset-bottom));
   width: 100%; max-width: 560px; height: 100dvh; max-height: none; margin: 0 auto; border: 0; overflow-y: auto;
-  padding: calc(12px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  padding: var(--top) max(16px, env(safe-area-inset-right)) var(--bottom) max(16px, env(safe-area-inset-left));
   background: var(--wall); color: var(--ink); overscroll-behavior: contain;
 }
 .sheet[open] { animation: up .22s ease-out; }
 .sheet::backdrop { background: rgba(20, 10, 30, .6); }
 body:has(dialog[open]) { overflow: hidden; }
 @keyframes up { from { transform: translateY(24px); opacity: 0; } }
-.bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+/* The way out stays on the screen, however far down she's scrolled */
+.bar {
+  position: sticky; top: calc(0px - var(--top)); z-index: 4; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  margin: calc(0px - var(--top)) -16px 8px; padding: calc(var(--top) - 4px) 16px 4px; background: var(--wall);
+}
 h2 { font-size: 1.75rem; line-height: 1.1; overflow-wrap: anywhere; }
+.bar .link { flex: none; }
 .question { margin-bottom: 18px; padding: 14px; border: 2px dashed currentColor; border-radius: var(--round); }
 .question p { margin-bottom: 12px; font-weight: 700; }
 
@@ -157,10 +183,28 @@ h2 { font-size: 1.75rem; line-height: 1.1; overflow-wrap: anywhere; }
 .lid-text { display: flex; justify-content: space-between; align-items: end; gap: 14px; padding-top: 12px; }
 .lid strong { flex: none; font-size: 2.2rem; line-height: .85; text-align: right; }
 .lid strong small { display: block; font-size: 1rem; line-height: 1.3; }
-.facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 32px 0 22px; }
+.rate { margin: 30px 0 0; padding: 0; border: 0; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 26px 0 22px; }
 .facts dt { color: var(--dim); }
 .facts dd { font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
 .facts a { color: inherit; }
+#puzzle > .acts .link { flex: 1 0 100%; margin-top: 10px; text-align: left; }
+
+.removed { margin: 16px 0 0; padding: 0; list-style: none; }
+.removed li { display: flex; gap: 14px; padding: 14px 0; border-top: 1.5px solid var(--edge); }
+.removed img, .removed .blank { flex: none; width: 84px; height: 84px; border-radius: 3px; }
+.removed .blank { background: #5a4b66; }
+.removed b, .removed small { display: block; overflow-wrap: anywhere; }
+.removed small { font-size: .95rem; color: var(--dim); }
+.removed .btn { margin-top: 8px; }
+
+.ask {
+  width: min(440px, 100% - 32px); max-height: calc(100dvh - 32px); margin: auto; padding: 22px 20px; border: 0; border-radius: 16px;
+  background: var(--wall); color: var(--ink); overflow-y: auto; box-shadow: 0 12px 40px rgba(0, 0, 0, .4);
+}
+.ask::backdrop { background: rgba(20, 10, 30, .7); }
+.ask p { margin: 10px 0 20px; }
+.ask .btn { flex: 1 1 100%; }
 
 .rings { position: absolute; inset: 0; pointer-events: none; }
 .rings i {
@@ -179,10 +223,10 @@ form small { font-size: .95rem; font-weight: 400; color: var(--dim); }
   border: 2px dashed var(--edge); border-radius: var(--round); background: var(--field); font-weight: 700; text-align: center;
 }
 .photo:focus-within { outline: 3px solid var(--action); outline-offset: 2px; }
-.photo input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 17px; }
+.photo input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 1rem; }
 .photo.has { border: 0; min-height: 0; background: none; }
 .photo.has span, .photo.has input { display: none; }
-.photo img { max-height: 70dvh; width: auto; max-width: 100%; border-radius: 3px; }
+.photo img { max-height: 50dvh; width: auto; max-width: 100%; border-radius: 3px; }
 .photo.has .rings { inset: 0; margin: auto; }
 .photo.busy img { animation: dim 1s ease-in-out infinite alternate; }
 @keyframes dim { to { opacity: .55; } }
@@ -208,13 +252,24 @@ form small { font-size: .95rem; font-weight: 400; color: var(--dim); }
 .time label { display: flex; align-items: center; gap: 6px; }
 .time input { padding: 10px 6px; text-align: center; }
 #e-teammates { margin-top: 8px; }
+.more { margin-bottom: 20px; border: 1.5px solid var(--edge); border-radius: var(--round); }
+.more summary { min-height: 52px; padding: 10px 44px 10px 14px; cursor: pointer; list-style: none; background: var(--arrow) no-repeat right 14px center; }
+.more summary::-webkit-details-marker { display: none; }
+.more[open] summary { margin-bottom: 12px; background-image: none; }
+.more b, .more summary small { display: block; }
+.more .field { margin-inline: 14px; }
+/* Always on the screen, so she never has to hunt for it. The message is with it for the same reason. */
+.save {
+  position: sticky; bottom: calc(0px - var(--bottom)); z-index: 2; margin: 0 -16px calc(0px - var(--bottom)); padding: 10px 16px calc(var(--bottom) - 18px);
+  background: var(--wall); box-shadow: 0 2px var(--wall), 0 -10px 12px -12px var(--shade);
+}
 .error { margin-bottom: 12px; color: var(--bad); font-weight: 700; }
 
 /* ------------------------------------------------------------------ the crop */
 
 .hint { margin-bottom: 14px; }
-.crop { position: relative; width: fit-content; margin: 0 auto 28px; touch-action: none; user-select: none; -webkit-user-select: none; }
-.crop img { width: auto; max-width: 100%; max-height: 62dvh; -webkit-touch-callout: none; }
+.crop { position: relative; width: fit-content; margin: 0 auto 24px; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.crop img { width: auto; max-width: 100%; max-height: 46dvh; -webkit-touch-callout: none; cursor: crosshair; }
 .crop svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .crop polygon { fill: rgba(255, 255, 255, .12); stroke: #fff; stroke-width: 2.5; paint-order: stroke; filter: drop-shadow(0 0 1.5px #000); }
 .dot {
@@ -225,11 +280,8 @@ form small { font-size: .95rem; font-weight: 400; color: var(--dim); }
   content: ""; position: absolute; inset: 14px; border-radius: 50%; background: rgba(255, 255, 255, .35);
   border: 3px solid #fff; box-shadow: 0 0 0 2px #2f1f40;
 }
-.dot.first::before { background: #f7d56e; }
-.dot span {
-  position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 0 8px; border-radius: 6px;
-  background: #2f1f40; color: #fff; font-size: .9rem; font-weight: 700; line-height: 1.5;
-}
+.preview { margin: 0 0 18px; text-align: center; font-weight: 700; }
+.preview canvas { display: block; max-width: 100%; max-height: 150px; margin: 8px auto 0; border-radius: 3px; }
 .loupe {
   position: absolute; top: 8px; width: 120px; height: 120px; border-radius: 50%; border: 3px solid #fff;
   box-shadow: 0 0 0 2px #2f1f40, 0 6px 16px rgba(0, 0, 0, .4); pointer-events: none; z-index: 3;
@@ -243,16 +295,14 @@ form small { font-size: .95rem; font-weight: 400; color: var(--dim); }
   min-height: 52px; padding: 6px 8px 6px 16px; border-radius: 12px; background: #201829; color: #fff; font-weight: 600;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .2); animation: up .2s ease-out;
 }
-.toast button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: #ffd86b; font-weight: 700; }
+.toast button { flex: none; min-height: 44px; padding: 0 12px; border: 0; background: none; color: #ffd86b; font-weight: 700; }
 
 /* ------------------------------------------------------------------ iPad, and a phone on its side */
 
 @media (min-width: 700px) {
-  .wrap { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; max-width: 1240px; padding-inline: max(28px, env(safe-area-inset-left), env(safe-area-inset-right)); }
-  .wrap > * { grid-column: 1 / -1; }
-  .views { grid-column: 1; }
-  .find { grid-column: 2; }
-  .sort { grid-template-columns: repeat(6, 1fr); }
+  .wrap { max-width: 1240px; padding-inline: max(28px, env(safe-area-inset-left), env(safe-area-inset-right)); }
+  .head > .btn { flex: 0 0 auto; }
+  .sort { max-width: 24rem; }
 
   /* One long board to a row, with a pile for each group standing on it */
   #shelves { display: grid; grid-template-columns: repeat(2, 1fr); align-items: end; margin: 0 -28px; padding: 28px 12px 0; }
@@ -267,18 +317,21 @@ form small { font-size: .95rem; font-weight: 400; color: var(--dim); }
 
   .sheet { max-width: 940px; padding-inline: max(28px, env(safe-area-inset-left), env(safe-area-inset-right)); }
   #puzzle[open], #form { display: grid; grid-template-columns: 1.15fr 1fr; column-gap: 32px; align-items: start; }
-  #puzzle { grid-template-rows: auto auto auto 1fr; }
+  #puzzle { grid-template-rows: auto auto auto auto 1fr; }
   #puzzle .bar { grid-column: 1 / -1; }
-  .lid { grid-area: 2 / 1 / 5 / 2; margin-bottom: 20px; }
+  .lid { grid-area: 2 / 1 / 6 / 2; margin-bottom: 20px; }
   .question { grid-area: 2 / 2; }
-  .facts { grid-area: 3 / 2; margin-top: 4px; }
-  #puzzle > .acts { grid-area: 4 / 2; }
+  .rate { grid-area: 3 / 2; margin: 0; }
+  .facts { grid-area: 4 / 2; margin-top: 22px; }
+  #puzzle > .acts { grid-area: 5 / 2; }
   #form { grid-template-columns: 1fr 1fr; }
-  .shot { position: sticky; top: 0; }
+  .shot { position: sticky; top: 64px; }
+  .bar { margin-inline: -28px; padding-inline: 28px; }
+  .save { margin-inline: 0; padding-inline: 0; }
 }
 @media (min-width: 700px) and (min-height: 600px) {
   h1 { font-size: 2.5rem; }
-  .sheet { width: calc(100% - 48px); height: fit-content; max-height: min(92dvh, 1000px); margin: auto; border-radius: 16px; padding-block: 16px 28px; }
+  .sheet { --top: 16px; --bottom: 28px; width: calc(100% - 48px); height: fit-content; max-height: min(92dvh, 1000px); margin: auto; border-radius: 16px; }
   .picture { width: fit-content; margin: 0 auto; }
   .picture img { width: auto; max-width: 100%; max-height: 62dvh; }
 }

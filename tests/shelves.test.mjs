@@ -63,9 +63,30 @@ test("search looks everywhere, in any order, whatever the accents", () => {
   assert.deepEqual(titles(s.search(some, "opal 1000")), ["Beach boxes"]);
   assert.deepEqual(titles(s.search(some, "  LIGHTHOUSE ")), ["The lighthouse"]);
   assert.deepEqual(titles(s.search([puzzle("Café in Paris")], "cafe")), ["Café in Paris"]);
+  for (const typed of ["merlin's", "merlin’s", "merlins"]) assert.equal(s.search([puzzle("Merlin's Laboratory")], typed).length, 1, typed);
   assert.equal(s.search(some, "").length, some.length);
   assert.deepEqual(s.search(some, "dinosaur"), []);
   assert.deepEqual(titles(s.search([...some, puzzle("Dragonfly", { unfinished: true })], "never finished")), ["Dragonfly"]);
+});
+
+test("a slip in the spelling still finds it", () => {
+  const near = (typed) => titles(s.closest(some, typed));
+  assert.deepEqual(near("lorikets"), ["Lorikeets"]);
+  assert.deepEqual(near("ligthouse"), ["The lighthouse"]);
+  assert.deepEqual(near("beech boxes"), ["Beach boxes"]);
+  assert.deepEqual(near("the mountain lake at dawn"), ["Mountain lake"]);
+  assert.deepEqual(near("ravensberger 500"), ["The lighthouse"]);
+});
+
+test("but it doesn't guess wildly", () => {
+  const near = (typed) => titles(s.closest(some, typed));
+  assert.deepEqual(near("dinosaur"), []);
+  assert.deepEqual(near("ravensburger dinosaurs"), []); // or every Ravensburger would be "close"
+  assert.deepEqual(near("cat"), []);
+  assert.deepEqual(near("1001"), []);
+  assert.deepEqual(near("the"), []);
+  assert.deepEqual(near(""), []);
+  assert.equal(s.closest(Array.from({ length: 20 }, () => puzzle("Lorikeets")), "lorikets").length, 6);
 });
 
 test("competition times are only compared like with like", () => {

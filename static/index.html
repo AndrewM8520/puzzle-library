@@ -20,27 +20,36 @@
         <h1>Puzzle library</h1>
         <p class="count" id="count" aria-live="polite"></p>
       </div>
-      <button class="btn" id="add" type="button">Add</button>
+      <button class="btn" id="add" type="button">Add a puzzle</button>
     </header>
 
     <p class="offline" id="offline" role="status" hidden>Can't reach the puzzle library. Check the Wi-Fi, or that Tailscale is on.</p>
 
-    <div class="views" role="group" aria-label="Show">
-      <button type="button" data-view="all">All puzzles</button>
-      <button type="button" data-view="competitions">Competitions</button>
-    </div>
-    <input class="find" id="find" type="search" aria-label="Find a puzzle" placeholder="Have I done this one?" autocomplete="off" enterkeyhint="search">
-    <div class="sort" id="sort" role="group" aria-label="Arrange by">
-      <button type="button" data-by="brand">Brand</button>
-      <button type="button" data-by="theme">Theme</button>
-      <button type="button" data-by="year">Year</button>
-      <button type="button" data-by="pieces">Pieces</button>
-      <button type="button" data-by="rating">Rating</button>
-      <button type="button" data-by="title">A to Z</button>
+    <div class="tools">
+      <div class="views" role="group" aria-label="Show">
+        <button type="button" data-view="all" aria-pressed="true">All puzzles</button>
+        <button type="button" data-view="competitions">Competitions</button>
+      </div>
+      <input class="find" id="find" type="search" aria-label="Find a puzzle" placeholder="Have I done this one?" autocomplete="off" enterkeyhint="search">
+      <label class="sort" id="sort-row"><span>Arranged by</span>
+        <select id="sort">
+          <option value="brand">Brand</option>
+          <option value="theme">Theme</option>
+          <option value="year">Year finished</option>
+          <option value="pieces">Number of pieces</option>
+          <option value="rating">Your rating</option>
+          <option value="title">Name, A to Z</option>
+        </select></label>
     </div>
     <button class="to-check" id="to-check" type="button" hidden></button>
 
-    <div id="shelves"></div>
+    <div id="shelves">
+      <div class="none">
+        <p>Opening the cupboard</p>
+        <p class="late">This is taking a while. Close the app and open it again.</p>
+      </div>
+    </div>
+    <button class="link" id="see-removed" type="button" hidden></button>
   </main>
 
   <!-- One puzzle -->
@@ -63,13 +72,25 @@
         <strong id="p-pieces"></strong>
       </div>
     </div>
+    <fieldset class="rate"><legend>Out of 10, how much did you like it?</legend>
+      <div class="chips ten" id="p-rating"></div></fieldset>
     <dl class="facts" id="p-facts"></dl>
     <div class="acts">
-      <button class="btn line" type="button" data-do="gaps" hidden>Show the gaps</button>
+      <button class="btn line" type="button" data-do="gaps" hidden>Show the missing pieces</button>
       <button class="btn line" type="button" data-do="photo" hidden>Show the whole photo</button>
       <button class="btn line" type="button" data-do="find-link" hidden>Find it online</button>
-      <button class="btn line" type="button" data-do="remove">Remove</button>
+      <button class="link bad" type="button" data-do="remove">Remove this puzzle</button>
     </div>
+  </dialog>
+
+  <!-- Puzzles removed in the last month -->
+  <dialog id="removed" class="sheet" aria-labelledby="r-title">
+    <div class="bar">
+      <button class="link" type="button" data-do="close">Back</button>
+    </div>
+    <h2 id="r-title">Recently removed</h2>
+    <p class="hint">These go for good after 30 days.</p>
+    <ul class="removed" id="r-list"></ul>
   </dialog>
 
   <!-- Add or edit -->
@@ -88,7 +109,7 @@
           <input type="file" id="f-file" accept="image/*" aria-label="Take or choose a photo">
         </div>
         <div class="acts photo-acts" id="e-photo-acts" hidden>
-          <button class="btn line" type="button" data-do="crop">Fix the crop</button>
+          <button class="btn line" type="button" data-do="crop">Straighten the picture</button>
           <button class="btn line" type="button" data-do="another">Use another photo</button>
         </div>
         <p class="status" id="e-status" role="status"></p>
@@ -96,16 +117,13 @@
 
       <div>
         <label class="field"><b>What's it called?</b>
-          <input type="text" id="f-title" maxlength="150" autocomplete="off"></label>
+          <input type="text" id="f-title" maxlength="150" autocomplete="off" enterkeyhint="done"></label>
 
         <fieldset class="field"><legend>How many pieces?</legend>
           <div class="chips" id="f-pieces"></div></fieldset>
 
         <fieldset class="field"><legend>Brand</legend>
           <div class="chips" id="f-brand"></div></fieldset>
-
-        <fieldset class="field"><legend>Theme</legend>
-          <div class="chips" id="f-theme"></div></fieldset>
 
         <label class="field"><b id="e-when">Finished on</b>
           <input type="date" id="f-finished"></label>
@@ -139,17 +157,25 @@
             <input type="text" id="f-event" maxlength="100" autocomplete="off"></label>
         </div>
 
-        <fieldset class="field"><legend>Shape</legend>
-          <div class="chips" id="f-shape"></div></fieldset>
+        <details class="more" id="f-more">
+          <summary><b>More details</b><small id="f-more-has"></small></summary>
+          <fieldset class="field"><legend>Theme</legend>
+            <div class="chips" id="f-theme"></div></fieldset>
 
-        <label class="field"><b>Web page <small>(optional)</small></b>
-          <input type="text" inputmode="url" autocapitalize="off" autocomplete="off" id="f-link" maxlength="2000" placeholder="https://"></label>
+          <fieldset class="field"><legend>Shape</legend>
+            <div class="chips" id="f-shape"></div></fieldset>
 
-        <label class="field"><b>Notes <small>(optional)</small></b>
-          <textarea id="f-notes" rows="3" maxlength="1000"></textarea></label>
+          <label class="field"><b>Web page <small>(optional)</small></b>
+            <input type="text" inputmode="url" autocapitalize="off" autocomplete="off" id="f-link" maxlength="2000" placeholder="https://"></label>
 
-        <p class="error" id="e-error" role="alert" hidden></p>
-        <button class="btn wide" id="save">Add to the library</button>
+          <label class="field"><b>Notes <small>(optional)</small></b>
+            <textarea id="f-notes" rows="3" maxlength="1000"></textarea></label>
+        </details>
+
+        <div class="save">
+          <p class="error" id="e-error" role="alert" hidden></p>
+          <button class="btn wide" id="save">Add to the library</button>
+        </div>
       </div>
     </form>
   </dialog>
@@ -157,22 +183,36 @@
   <!-- Straighten the picture by hand -->
   <dialog id="cropper" class="sheet" aria-labelledby="c-title">
     <div class="bar">
-      <h2 id="c-title">Fix the crop</h2>
+      <h2 id="c-title">Straighten the picture</h2>
       <button class="link" type="button" data-do="close">Cancel</button>
     </div>
-    <p class="hint">Drag each dot to a corner of the puzzle. The dot marked “top” goes on the picture's own top left corner.</p>
+    <p class="hint">Put a dot on each corner of the puzzle. Drag it, or tap the corner and the nearest dot goes there.</p>
     <div class="crop" id="c-area">
       <img id="c-photo" alt="The photo" draggable="false">
       <svg aria-hidden="true"><polygon id="c-line"/></svg>
-      <button type="button" class="dot first" aria-label="Top left corner"><span>top</span></button>
+      <button type="button" class="dot" aria-label="Top left corner"></button>
       <button type="button" class="dot" aria-label="Top right corner"></button>
       <button type="button" class="dot" aria-label="Bottom right corner"></button>
       <button type="button" class="dot" aria-label="Bottom left corner"></button>
       <canvas class="loupe" id="c-loupe" width="240" height="240" hidden></canvas>
     </div>
+    <figure class="preview">
+      <figcaption>How it will look</figcaption>
+      <canvas id="c-preview" width="1" height="1"></canvas>
+    </figure>
     <div class="acts">
-      <button class="btn line" type="button" data-do="turn">Turn</button>
-      <button class="btn" type="button" data-do="done">Done</button>
+      <button class="btn line" type="button" data-do="turn">Turn it</button>
+      <button class="btn" type="button" data-do="done">Use this picture</button>
+    </div>
+  </dialog>
+
+  <!-- Are you sure? -->
+  <dialog id="ask" class="ask" aria-labelledby="a-title" aria-describedby="a-text">
+    <h2 id="a-title"></h2>
+    <p id="a-text"></p>
+    <div class="acts">
+      <button class="btn" type="button" id="a-no"></button>
+      <button class="btn line bad" type="button" id="a-yes"></button>
     </div>
   </dialog>
 
