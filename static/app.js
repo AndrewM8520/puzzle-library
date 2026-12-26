@@ -465,12 +465,13 @@ function edit(puzzle) {
   // What a new photo mustn't change: everything on a puzzle that's already in the library, except the blanks.
   const settled = puzzle ? [...Object.keys(pick), "title", "finished", "unfinished"]
     .filter((name) => puzzle[name] || !["brand", "pieces", "theme", "finished"].includes(name)) : [];
-  // `images` is what will be saved with the puzzle, `touched` the details she's filled in herself,
-  // `work` whatever is still going on with the photo, `source` the photo as a canvas once opened, `seen`
-  // the gaps Claude saw in it, `unsent` a photo that hasn't reached the server, and `before` how the form
-  // started out.
+  // `images` is what will be saved with the puzzle, `touched` the details she's filled in herself and
+  // `filled` the ones a photo has. `work` is whatever is still going on with the photo, `source` the photo
+  // as a canvas once opened, `seen` the gaps Claude saw in it, and `unsent` a photo that hasn't reached the
+  // server. `before` is how the form started out.
   draft = { puzzle, images: {}, touched: new Set(settled), work: null, source: null,
-    corners: p.corners, gaps: p.gaps, seen: [], boxOnly: Boolean(p.box_only), board: null, flat: null, unsent: null };
+    corners: p.corners, gaps: p.gaps, seen: [], boxOnly: Boolean(p.box_only), board: null, flat: null, unsent: null,
+    filled: { finished: p.finished } }; // today's date is only a guess, so the photo's own can replace it
   for (const name of ["title", "finished", "members", "event", "link", "notes"]) field[name].value = p[name] || "";
   for (const name of Object.keys(pick)) pick[name].value = p[name] || (name === "missing" ? p.missing ?? null : null);
   field.unfinished.checked = Boolean(p.unfinished);
@@ -638,8 +639,8 @@ function addPhoto(file) {
     const taken = photos.takenAt(await file.arrayBuffer());
     check();
     Object.assign(mine, { source, corners: [], gaps: [], seen: [], boxOnly: false, board: null, flat: null, unsent: file });
-    if (taken && !mine.touched.has("finished")) field.finished.value = taken.slice(0, 10);
-    const undated = !taken && !mine.touched.has("finished") ? " The photo didn't say when it was taken, so check the date." : "";
+    if (taken) put(mine, "finished", taken.slice(0, 10));
+    const undated = !taken && !isHers(mine, "finished") ? " The photo didn't say when it was taken, so check the date." : "";
 
     const { name, used_by: usedBy } = await send(source);
     check();
@@ -659,14 +660,14 @@ function addPhoto(file) {
       return say(`${e.message}.${undated}`);
     }
     check();
-    fill(mine, found);
-    const unnamed = found.title && !found.title_printed && !mine.touched.has("title")
+    const kept = fill(mine, found) ? " What you'd already put in is still there." : "";
+    const unnamed = found.title && !found.title_printed && !isHers(mine, "title")
       ? " It couldn't read a name on the box, so this one only describes the picture." : "";
     mine.boxOnly = found.shows === "box";
     mine.seen = photos.scaleQuad(found.gaps, source.width / forClaude.width);
     const quad = photos.scaleQuad(found.corners, source.width / forClaude.width);
     if (!photos.isQuad(quad, source.width, source.height)) {
-      return say(`Filled in from the box.${unnamed} If the picture is crooked, choose Straighten the picture.${undated}`);
+      return say(`Filled in from the box.${kept}${unnamed} If the picture is crooked, choose Straighten the picture.${undated}`);
     }
     say("Straightening the picture");
     if (mine.boxOnly) await makePicture(mine, quad, check); // a lid hasn't got a table round its picture
@@ -679,19 +680,35 @@ function addPhoto(file) {
     }
     const gaps = field.unfinished.checked ? " It's marked as never finished."
       : mine.gaps.length ? ` It looks like ${mine.gaps.length === 1 ? "a piece is" : `${mine.gaps.length} pieces are`} missing, circled on the picture.` : "";
-    say(`Filled in from the photo. Fix anything that looks wrong.${unnamed}${gaps}${undated}`);
+    say(`Filled in from the photo. Fix anything that looks wrong.${kept}${unnamed}${gaps}${undated}`);
   }).finally(() => setTimeout(() => URL.revokeObjectURL(url), 1000));
 }
 
-/** Puts in what was read, except where she's already put something herself. */
+/** Whether she put this there herself, so a photo has to leave it alone. It goes by what's in the box now,
+ *  because she may still be in the middle of typing it. */
+function isHers(mine, name) {
+  const { value } = pick[name] || field[name];
+  // An empty box is there to be filled. For these two, though, empty can be her answer.
+  if (value === null || value === "") return mine.touched.has(name) && ["missing", "shape"].includes(name);
+  return mine.touched.has(name) || value !== mine.filled[name];
+}
+
+/** Puts something from a photo in the form, unless what's there is hers. Says whether it did. */
+function put(mine, name, value) {
+  if (isHers(mine, name)) return false;
+  (pick[name] || field[name]).value = value;
+  mine.filled[name] = value;
+  return true;
+}
+
+/** Puts in what was read. Says whether anything of hers was kept instead. */
 function fill(mine, found) {
-  if (found.title && !mine.touched.has("title")) field.title.value = found.title;
-  for (const name of ["brand", "pieces", "theme"]) {
-    if (found[name] && !mine.touched.has(name)) pick[name].value = found[name];
-  }
+  const read = ["title", "brand", "pieces", "theme"].filter((name) => found[name]);
+  const kept = read.filter((name) => !put(mine, name, found[name]));
   if (!mine.touched.has("unfinished")) field.unfinished.checked = found.shows === "unfinished";
   showUnfinished();
   showMore();
+  return kept.length > 0;
 }
 
 const thumbSize = ({ width, height }) => {
@@ -715,7 +732,7 @@ async function makePicture(mine, quad, check) {
   Object.assign(mine.images, { picture, thumb: await keep(thumb), color: photos.boxColour(pixels(thumb)) });
   check();
   Object.assign(mine, { corners: quad, flat });
-  if (!mine.touched.has("shape")) pick.shape.value = Math.max(aspect, 1 / aspect) >= 1.8 ? "panoramic" : "standard";
+  put(mine, "shape", Math.max(aspect, 1 / aspect) >= 1.8 ? "panoramic" : "standard");
   showMore();
   mine.gaps = [];
   countGaps();
@@ -732,7 +749,7 @@ function countGaps() {
   // Dozens of them means the picture itself is the colour of the table, so there's no telling.
   const sure = gaps.length <= 12;
   draft.gaps = sure ? gaps : [];
-  if (!draft.touched.has("missing")) pick.missing.value = sure ? gaps.length : null;
+  put(draft, "missing", sure ? gaps.length : null);
   drawRings($("#e-rings"), draft.gaps);
   $("#e-rings").hidden = !draft.gaps.length;
 }

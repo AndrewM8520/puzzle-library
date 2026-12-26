@@ -87,8 +87,8 @@ without extra packages, but Safari can. So the page opens the photo, crops and
 straightens it and sends the server plain JPEGs. The server never needs an image library.
 
 **A person always checks.** Reading a box from a sideways photo goes wrong sometimes, so
-nothing is saved until she presses the button. The crop can be fixed by dragging its
-corners.
+nothing is saved until she presses the button. Anything she's typed herself stays, whatever
+the photo says. The crop can be fixed by dragging its corners.
 
 **Reading the box is optional.** It's the only part that costs money or sends anything
 outside the house: the photo goes to Claude when a puzzle is added, and the puzzle's name,
