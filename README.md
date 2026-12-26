@@ -106,8 +106,10 @@ with plain HTTPS requests and not Anthropic's package.
 
 ## Limitations and next steps
 
-- Box reading and "Find it online" have only been tested against a stand-in for Claude so
-  far, not with a real key. The same goes for HEIC photos on a real iPhone.
+- HEIC photos and their dates haven't been tried on a real iPhone yet.
+- Box reading has only been tried on three photos with a real key. It got the brand, pieces,
+  theme and crop right on all three, but could only read the name on one. When it can't, it
+  describes the picture instead and says so, and the right name can be typed in.
 - The missing pieces check is a helper, not a promise. On 89 real photos it found 11 of the
   23 gaps by itself and circled 5 things that weren't gaps. Claude looks for them too when
   there's a key, and the number can always be corrected.
