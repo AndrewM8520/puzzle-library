@@ -80,6 +80,14 @@ test("photos for Claude fit its limits, and use nearly all of them", () => {
   assert.deepEqual(photos.sizeForClaude(800, 600), [800, 600]);
 });
 
+test("a photo kept whole stays readable, and within what a phone can open", () => {
+  assert.deepEqual(photos.sizeToKeep(1290, 2796), [1290, 2796]); // a screenshot, as it is
+  assert.deepEqual(photos.sizeToKeep(1290, 9000), [1290, 9000]); // a long one, still as wide
+  assert.deepEqual(photos.sizeToKeep(4032, 3024), [2666, 2000]);
+  const [width, height] = photos.sizeToKeep(1290, 20000);
+  assert.ok(width * height <= 12e6 && width > 800, `${width} by ${height}`);
+});
+
 test("only takes corners that go round a real shape", () => {
   const good = [[10, 10], [90, 12], [88, 70], [12, 68]];
   assert.ok(photos.isQuad(good, 100, 100));

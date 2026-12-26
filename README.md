@@ -29,6 +29,8 @@ check whether she'd already done one, or how she went in a competition.
 - **Rating one is a single tap**, out of 10, under its picture.
 - **Missing pieces** get circled on the picture if it spots any.
 - **Competition puzzles** have their own section, with times, solo or team, and who was on it.
+- **More photos** can be kept with a puzzle, like the team or a screenshot of the results. They
+  sit behind a button on its page, so the shelf only ever shows the puzzle.
 - **The ones that beat her** can stay too, marked "Never finished" and left out of the totals.
 
 An iPad gets longer shelves, and the photo beside the details:
@@ -73,8 +75,8 @@ To run the tests (Node 22 or newer for the second lot):
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                         # the server, 104 tests
-node --test tests/*.mjs        # the photo and shelf code, 28 tests
+pytest                         # the server, 117 tests
+node --test tests/*.mjs        # the photo and shelf code, 29 tests
 ```
 
 Setting it up on a NAS, updating it and adding it to a home screen are in
@@ -92,7 +94,8 @@ the photo says. The crop can be fixed by dragging its corners.
 
 **Reading the box is optional.** It's the only part that costs money or sends anything
 outside the house: the photo goes to Claude when a puzzle is added, and the puzzle's name,
-brand and size when she taps "Find it online". With no key, neither happens.
+brand and size when she taps "Find it online". With no key, neither happens. Photos added
+with "Add more photos" are never sent.
 
 **No login, and only on the home network.** Mum has no password to remember, and Tailscale
 covers her when she's out. The cost is that anyone on the Wi-Fi can change the library.
@@ -115,9 +118,10 @@ with plain HTTPS requests and not Anthropic's package.
 
 ## Limitations and next steps
 
-- HEIC photos and their dates, and the phone's own text size, haven't been tried on a real
-  iPhone yet. The page has been tested in Chrome at iPhone and iPad sizes.
+- HEIC photos and their dates, choosing several photos at once, and the phone's own text size
+  haven't been tried on a real iPhone yet. The page has been tested in Chrome at iPhone and iPad sizes.
 - It needs a connection. Searching with no signal would need HTTPS, so the phone can keep a copy.
+- A results screenshot is kept as a picture. The time still has to be typed in.
 - Box reading has only been tried on three photos with a real key. It got the brand, pieces,
   theme and crop right on all three, but could only read the name on one. When it can't, it
   describes the picture instead and says so, and the right name can be typed in.

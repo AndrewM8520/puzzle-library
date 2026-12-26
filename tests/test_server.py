@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from conftest import jpeg
@@ -153,6 +154,40 @@ def test_the_same_photo_twice_is_noticed(client):
     assert client.upload(jpeg(extra=b"other"))[1]["used_by"] is None
 
 
+def upload_some(client, how_many):
+    return [client.upload(jpeg(extra=b"other" + bytes([n])))[1]["name"] for n in range(how_many)]
+
+
+def test_the_same_photo_many_times_at_once_is_one_file(client):
+    with ThreadPoolExecutor(8) as pool:
+        sent = list(pool.map(client.upload, [jpeg(extra=b"at once")] * 40))
+    assert {status for status, _ in sent} == {201}
+    assert os.listdir(server.image_dir()) == [sent[0][1]["name"]]
+
+
+def test_a_puzzle_can_have_other_photos(client):
+    team, results = upload_some(client, 2)
+    made = client.add("Lake", extras=[team, results, team])
+    assert made["extras"] == [team, results]
+    assert client.patch(made, rating=9)[1]["extras"] == [team, results]
+    assert client.patch(made, extras=[results])[1]["extras"] == [results]
+    assert client.patch(made, extras=[])[1]["extras"] == []
+
+
+@pytest.mark.parametrize("extras", [
+    "photo.jpg", {"a": 1}, ["../library.db"], ["a" * 24 + ".jpg"], [""], [None], [5], [["a"]]])
+def test_other_photos_have_to_be_on_the_server(client, extras):
+    status, answer = client.call("POST", "/api/puzzles", {"title": "Lake", "extras": extras})
+    assert status == 400 and answer["error"]
+    assert client.puzzles() == []
+
+
+def test_there_is_a_limit_to_other_photos(client):
+    names = upload_some(client, server.MOST_EXTRAS + 1)
+    assert client.call("POST", "/api/puzzles", {"title": "Lake", "extras": names})[0] == 400
+    assert len(client.add("Lake", extras=names[1:])["extras"]) == server.MOST_EXTRAS
+
+
 def test_only_jpegs_are_kept(client):
     assert client.upload(b"<script>alert(1)</script>") == (400, {"error": "Photos have to be sent as JPEG"})
     assert os.listdir(server.image_dir()) == []
@@ -179,6 +214,30 @@ def test_photos_nobody_used_are_cleared_after_a_day(client):
     assert sorted(n for n in os.listdir(server.image_dir())) == sorted([used, fresh])
 
 
+def test_other_photos_are_kept_until_they_are_taken_off(client):
+    team, results = upload_some(client, 2)
+    made = client.add("Lake", extras=[team, results])
+    for name in (team, results):
+        age(name, 2)
+    server.tidy()
+    assert sorted(os.listdir(server.image_dir())) == sorted([team, results])
+    client.patch(made, extras=[results])
+    age(team, 2)
+    server.tidy()
+    assert os.listdir(server.image_dir()) == [results]
+
+
+def test_an_older_library_is_brought_up_to_date(client):
+    made = client.add(**FULL)
+    with server.connect() as conn:
+        conn.execute("ALTER TABLE puzzles DROP COLUMN extras")  # as it was before there were other photos
+    server.init_db()
+    server.init_db()
+    assert client.puzzles() == [made]
+    [team] = upload_some(client, 1)
+    assert client.patch(made, extras=[team]) == (200, made | {"extras": [team]})
+
+
 def test_an_old_crop_goes_once_it_is_replaced(client):
     first, second = (client.upload(jpeg(extra=bytes([n])))[1]["name"] for n in range(2))
     made = client.add("Lake", picture=first)
@@ -201,7 +260,8 @@ def test_pictures_it_was_never_told_about_are_left_alone(client):
 
 def test_removed_puzzles_go_for_good_after_a_month(client):
     name = client.upload(jpeg())[1]["name"]
-    old = client.add("Old", photo=name)
+    [team] = upload_some(client, 1)
+    old = client.add("Old", photo=name, extras=[team])
     recent = client.add("Recent")
     for puzzle, days in ((old, 31), (recent, 29)):
         client.patch(puzzle, deleted=True)
@@ -211,6 +271,7 @@ def test_removed_puzzles_go_for_good_after_a_month(client):
     assert client.patch(old, deleted=False)[0] == 404
     assert client.patch(recent, deleted=False)[0] == 200
     age(name, 2)
+    age(team, 2)
     server.tidy()
     assert os.listdir(server.image_dir()) == []
 

@@ -78,6 +78,7 @@
     <div class="acts">
       <button class="btn line" type="button" data-do="gaps" hidden>Show the missing pieces</button>
       <button class="btn line" type="button" data-do="photo" hidden>Show the whole photo</button>
+      <button class="btn line" type="button" data-do="extras" hidden></button>
       <button class="btn line" type="button" data-do="find-link" hidden>Find it online</button>
       <button class="link bad" type="button" data-do="remove">Remove this puzzle</button>
     </div>
@@ -91,6 +92,16 @@
     <h2 id="r-title">Recently removed</h2>
     <p class="hint">These go for good after 30 days.</p>
     <ul class="removed" id="r-list"></ul>
+  </dialog>
+
+  <!-- A puzzle's other photos -->
+  <dialog id="photos" class="sheet" aria-labelledby="o-title">
+    <div class="bar">
+      <button class="link" type="button" data-do="close">Back</button>
+    </div>
+    <h2 id="o-title"></h2>
+    <p class="hint">Pinch to make one bigger.</p>
+    <div class="album" id="o-photos"></div>
   </dialog>
 
   <!-- Add or edit -->
@@ -110,9 +121,16 @@
         </div>
         <div class="acts photo-acts" id="e-photo-acts" hidden>
           <button class="btn line" type="button" data-do="crop">Straighten the picture</button>
-          <button class="btn line" type="button" data-do="another">Use another photo</button>
+          <button class="btn line" type="button" data-do="another">Change the photo</button>
         </div>
         <p class="status" id="e-status" role="status"></p>
+        <div class="field" id="e-more-photos" hidden>
+          <ul class="extras" id="e-extras"></ul>
+          <button class="btn line" type="button" data-do="extra" aria-describedby="e-extras-tip">Add more photos</button>
+          <p class="tip" id="e-extras-tip">Like the team, or a screenshot of the results. They don't show on the shelf.</p>
+          <p class="status" id="e-extras-status" role="status"></p>
+          <input type="file" id="f-extra" accept="image/*" multiple hidden>
+        </div>
       </div>
 
       <div>

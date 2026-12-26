@@ -113,6 +113,7 @@ def init_db():
                 corners      TEXT NOT NULL DEFAULT '',   -- where the picture is in the photo
                 gaps         TEXT NOT NULL DEFAULT '',   -- where pieces look to be missing
                 color        TEXT NOT NULL DEFAULT '',
+                extras       TEXT NOT NULL DEFAULT '',   -- other photos: the team, a results page
                 to_check     TEXT NOT NULL DEFAULT '',   -- a question about it, until someone answers
                 created_at   REAL NOT NULL,
                 deleted_at   REAL
@@ -124,6 +125,9 @@ def init_db():
             );
             """
         )
+        # A library made before there were other photos. Adding a column leaves every row as it is.
+        if "extras" not in {row["name"] for row in conn.execute("PRAGMA table_info(puzzles)")}:
+            conn.execute("ALTER TABLE puzzles ADD COLUMN extras TEXT NOT NULL DEFAULT ''")
 
 
 def bump_version():
@@ -136,7 +140,7 @@ def row_to_dict(row):
     d = dict(row)
     for key in FLAGS:
         d[key] = bool(d[key])
-    for key in ("corners", "gaps"):
+    for key in ("corners", "gaps", "extras"):
         d[key] = json.loads(d[key]) if d[key] else []
     del d["deleted_at"]
     return d
@@ -190,6 +194,7 @@ SAID = {"pieces": "The number of pieces", "rating": "The rating", "missing": "Th
         "seconds": "The time in seconds"}
 FLAGS = ("unfinished", "competition", "box_only")
 IMAGES = ("photo", "picture", "thumb")
+MOST_EXTRAS = 12
 POINTS = {"corners": 4, "gaps": 200}
 
 
@@ -242,6 +247,16 @@ def clean_image(val):
     return val
 
 
+def clean_extras(val):
+    if not val:
+        return ""
+    if not isinstance(val, list) or not all(val):
+        raise BadRequest("extras must be a list of pictures")
+    if len(val) > MOST_EXTRAS:
+        raise BadRequest(f"A puzzle can have up to {MOST_EXTRAS} other photos")
+    return json.dumps(list(dict.fromkeys(clean_image(name) for name in val)))
+
+
 def clean_points(key, val):
     """A list of [x, y] pairs, kept as JSON because nothing ever searches it."""
     if not val:
@@ -273,6 +288,8 @@ def clean_fields(data, partial):
     for key in POINTS:
         if key in data:
             out[key] = clean_points(key, data[key])
+    if "extras" in data:
+        out["extras"] = clean_extras(data["extras"])
     if "finished" in data:
         out["finished"] = clean_date(data["finished"])
     for key in FLAGS:
@@ -315,7 +332,7 @@ def update_puzzle(puzzle_id, data):
         if changes:
             columns = ", ".join(f"{name}=?" for name in changes)
             conn.execute(f"UPDATE puzzles SET {columns} WHERE id=?", (*changes.values(), puzzle_id))
-            set_aside(conn, [before[key] for key in IMAGES if changes.get(key, before[key]) != before[key]])
+            set_aside(conn, set(images_of(before)) - set(images_of(get_puzzle(conn, puzzle_id))))
         after = row_to_dict(get_puzzle(conn, puzzle_id))
     if changes:
         bump_version()
@@ -328,12 +345,14 @@ def save_photo(body):
         raise BadRequest("Photos have to be sent as JPEG")
     name = hashlib.sha256(body).hexdigest()[:24] + ".jpg"
     path = os.path.join(image_dir(), name)
-    if not os.path.exists(path):
-        part = f"{path}.{uuid.uuid4().hex[:6]}"
-        with open(part, "wb") as f:
-            f.write(body)
-        os.replace(part, path)
+    # Locked from the start, so the same photo sent twice at once is written once, and tidying up can't
+    # take a file away between finding it here and noting that it's wanted.
     with db_lock, connect() as conn:
+        if not os.path.exists(path):
+            part = f"{path}.{uuid.uuid4().hex[:6]}"
+            with open(part, "wb") as f:
+                f.write(body)
+            os.replace(part, path)
         set_aside(conn, [name])
         used = conn.execute("SELECT id FROM puzzles WHERE photo=? AND deleted_at IS NULL", (name,)).fetchone()
     return {"name": name, "used_by": used["id"] if used else None}
@@ -341,8 +360,12 @@ def save_photo(body):
 
 # --------------------------------------------------------------------------- tidying up
 
+def images_of(row):
+    return [row[key] for key in IMAGES if row[key]] + json.loads(row["extras"] or "[]")
+
+
 def set_aside(conn, names):
-    conn.executemany("INSERT OR REPLACE INTO spare_images VALUES (?, ?)", [(n, time.time()) for n in names if n])
+    conn.executemany("INSERT OR REPLACE INTO spare_images VALUES (?, ?)", [(n, time.time()) for n in names])
 
 
 def purge_removed():
@@ -352,7 +375,7 @@ def purge_removed():
         rows = conn.execute("SELECT * FROM puzzles WHERE deleted_at < ?", (cutoff,)).fetchall()
         for row in rows:
             conn.execute("DELETE FROM puzzles WHERE id=?", (row["id"],))
-            set_aside(conn, [row[key] for key in IMAGES])
+            set_aside(conn, images_of(row))
     if rows:
         bump_version()
 
@@ -364,7 +387,8 @@ def purge_spare_images():
         for row in conn.execute("SELECT name FROM spare_images WHERE since < ?", (time.time() - DAY,)).fetchall():
             name = row["name"]
             conn.execute("DELETE FROM spare_images WHERE name=?", (name,))
-            if not conn.execute("SELECT 1 FROM puzzles WHERE ? IN (photo, picture, thumb)", (name,)).fetchone():
+            used = "SELECT 1 FROM puzzles WHERE ? IN (photo, picture, thumb) OR instr(extras, ?)"
+            if not conn.execute(used, (name, name)).fetchone():
                 with contextlib.suppress(OSError):
                     os.remove(os.path.join(image_dir(), name))
 

@@ -55,6 +55,7 @@ async function load() {
   Object.assign(state, { loaded: true, puzzles, removed, themes, reading, version });
   draw();
   if (sheet.open && !editor.open && !find(opened)) {
+    album.close();
     sheet.close();
     toast(GONE);
   }
@@ -304,11 +305,16 @@ function open(id) {
   act("gaps").textContent = "Show the missing pieces";
   act("photo").hidden = !(p.photo && p.picture);
   act("photo").textContent = "Show the whole photo";
+  act("extras").hidden = !p.extras.length;
+  act("extras").textContent = `See ${count(p.extras.length, "more photo")}`;
   act("find-link").hidden = Boolean(p.link) || !state.reading;
   act("find-link").disabled = false;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
+
+const album = $("#photos");
+$("[data-do=close]", album).addEventListener("click", () => album.close());
 
 const puzzleActions = {
   close() { sheet.close(); },
@@ -332,6 +338,13 @@ const puzzleActions = {
     $("#p-rings").hidden = true;
     button.textContent = whole ? "Show just the puzzle" : "Show the whole photo";
     sheet.scrollTop = 0;
+  },
+  extras(p) {
+    $("#o-title").textContent = p.title;
+    $("#o-photos").replaceChildren(...p.extras.map((name, i) =>
+      make("img", { src: image(name), alt: `Photo ${i + 1} of ${p.extras.length}`, loading: "lazy" })));
+    album.showModal();
+    album.scrollTop = 0;
   },
   async "find-link"(p, button) {
     button.disabled = true;
@@ -461,16 +474,18 @@ function edit(puzzle) {
   };
 
   form.reset();
-  const p = puzzle || { title: "", finished: today(), members: "", event: "", link: "", notes: "", gaps: [], corners: [] };
+  const p = puzzle || { title: "", finished: today(), members: "", event: "", link: "", notes: "", gaps: [], corners: [], extras: [] };
   // What a new photo mustn't change: everything on a puzzle that's already in the library, except the blanks.
   const settled = puzzle ? [...Object.keys(pick), "title", "finished", "unfinished"]
     .filter((name) => puzzle[name] || !["brand", "pieces", "theme", "finished"].includes(name)) : [];
   // `images` is what will be saved with the puzzle, `touched` the details she's filled in herself and
   // `filled` the ones a photo has. `work` is whatever is still going on with the photo, `source` the photo
   // as a canvas once opened, `seen` the gaps Claude saw in it, and `unsent` a photo that hasn't reached the
-  // server. `before` is how the form started out.
+  // server. `extras` are the other photos and `sending` their way there: see sendExtras(). `before` is how
+  // the form started out.
   draft = { puzzle, images: {}, touched: new Set(settled), work: null, source: null,
     corners: p.corners, gaps: p.gaps, seen: [], boxOnly: Boolean(p.box_only), board: null, flat: null, unsent: null,
+    extras: p.extras.map((name) => ({ name })), sending: null,
     filled: { finished: p.finished } }; // today's date is only a guess, so the photo's own can replace it
   for (const name of ["title", "finished", "members", "event", "link", "notes"]) field[name].value = p[name] || "";
   for (const name of Object.keys(pick)) pick[name].value = p[name] || (name === "missing" ? p.missing ?? null : null);
@@ -491,6 +506,8 @@ function edit(puzzle) {
   showTeam();
   showMore();
   showPhoto(image(p.picture || p.photo), p.picture ? p.gaps : []);
+  showExtras();
+  sayExtras("");
   draft.before = contents();
   editor.showModal();
   editor.scrollTop = 0;
@@ -499,12 +516,12 @@ function edit(puzzle) {
 const say = (text) => { $("#e-status").textContent = text; };
 
 /** Everything in the form, as one piece of text, to tell whether anything would be lost by leaving it. */
-const contents = () => JSON.stringify([draft.images, ...Object.values(pick).map(({ value }) => value),
+const contents = () => JSON.stringify([draft.images, draft.extras.map(({ name }) => name), ...Object.values(pick).map(({ value }) => value),
   ...Object.values(field).filter((el) => el !== field.file).map((el) => (el.type === "checkbox" ? el.checked : el.value))]);
 
 async function leave() {
   const mine = draft;
-  if (mine.work || mine.unsent || contents() !== mine.before) {
+  if (mine.work || mine.unsent || mine.extras.some(({ file }) => file) || contents() !== mine.before) {
     const sure = await ask({ title: "Leave without saving?", yes: "Leave without saving", no: "Keep going",
       text: mine.puzzle ? "Your changes will be lost." : "The photo and details you've put in will be lost." });
     if (!sure) return;
@@ -533,6 +550,7 @@ function showPhoto(url, gaps = []) {
   if (url) img.src = url; else img.removeAttribute("src");
   $("#e-photo").classList.toggle("has", Boolean(url));
   $("#e-photo-acts").hidden = !url;
+  $("#e-more-photos").hidden = !url && !draft.puzzle; // the main one comes first
   drawRings($("#e-rings"), gaps);
   $("#e-rings").hidden = !gaps.length;
 }
@@ -587,11 +605,11 @@ const jpeg = (from, quality = 0.86) => new Promise((resolve, reject) => {
 const send = async (from) => api("POST", "/api/photos", await jpeg(from), 60);
 const keep = async (from) => (await send(from)).name;
 
-async function openImage(url) {
+async function openImage(url, size = (width, height) => photos.within(width, height, 3200)) {
   const img = new Image();
   img.src = url;
   await img.decode();
-  return shrunk(img, photos.within(img.naturalWidth, img.naturalHeight, 3200));
+  return shrunk(img, size(img.naturalWidth, img.naturalHeight));
 }
 
 /** Runs one step of work on the photo, unless the form has moved on to something else since. */
@@ -754,6 +772,62 @@ function countGaps() {
   $("#e-rings").hidden = !draft.gaps.length;
 }
 
+// ------------------------------------------------------------------ the other photos
+
+const MOST_EXTRAS = 12;
+const extraFile = $("#f-extra");
+const sayExtras = (text) => { $("#e-extras-status").textContent = text; };
+
+function showExtras() {
+  const mine = draft;
+  $("#e-extras").replaceChildren(...mine.extras.map((extra, i) => make(`li${extra.file ? ".busy" : ""}`, {},
+    extra.small || (extra.name ? make("img", { src: image(extra.name), alt: `Other photo ${i + 1}`, loading: "lazy" }) : make("i")),
+    make("button.link", { type: "button", ariaLabel: `Take off photo ${i + 1}`, onclick: () => {
+      mine.extras = mine.extras.filter((other) => other !== extra);
+      showExtras();
+      sayExtras("");
+    } }, "Take off"))));
+}
+
+extraFile.addEventListener("change", () => {
+  const files = [...extraFile.files];
+  extraFile.value = "";
+  const room = MOST_EXTRAS - draft.extras.length;
+  draft.extras.push(...files.slice(0, room).map((file) => ({ file })));
+  if (files.length) sendExtras(files.length > room ? `A puzzle can have up to ${MOST_EXTRAS} more photos, so some were left out.` : "");
+});
+
+/** Sends the ones that aren't on the server yet, one at a time because a phone can't hold many open at once.
+ *  Any that don't make it keep their file, and saving tries them again. */
+function sendExtras(note = "") {
+  const mine = draft;
+  const show = (text) => { if (mine === draft) { showExtras(); sayExtras(text); } };
+  const waiting = () => mine.extras.filter(({ file }) => file);
+  mine.sending = (mine.sending || Promise.resolve()).then(async () => {
+    for (const extra of waiting()) {
+      if (mine !== draft) return;
+      if (!mine.extras.includes(extra)) continue; // taken off while it waited
+      show(`Sending ${count(waiting().length, "photo")}`);
+      const url = URL.createObjectURL(extra.file);
+      try {
+        const whole = await openImage(url, photos.sizeToKeep).catch(() => null);
+        if (!whole) {
+          mine.extras = mine.extras.filter((other) => other !== extra);
+          note = "One of those couldn't be opened, so it was left out.";
+          continue;
+        }
+        extra.small = shrunk(whole, thumbSize(whole));
+        const { name } = await api("POST", "/api/photos", await jpeg(whole, 0.92), 60); // sharper, for small writing
+        if (mine.extras.some((other) => other.name === name)) mine.extras = mine.extras.filter((other) => other !== extra);
+        Object.assign(extra, { name, file: null });
+      } catch { /* it still has its file */ } finally { URL.revokeObjectURL(url); }
+    }
+    const left = waiting().length;
+    show(left ? `${count(left, "photo")} couldn't be sent. Saving will try again.` : note);
+  });
+  return mine.sending;
+}
+
 // ------------------------------------------------------------------ straightening by hand
 
 const cropper = $("#cropper");
@@ -889,6 +963,7 @@ editor.addEventListener("click", async (e) => {
   const action = e.target.closest("[data-do]")?.dataset.do;
   if (action === "close") leave();
   if (action === "another") field.file.click();
+  if (action === "extra") extraFile.click();
   if (action === "crop") {
     try { await draft.work; await openCropper(); } catch { say("Couldn't open that photo again."); }
   }
@@ -928,8 +1003,9 @@ form.addEventListener("submit", async (e) => {
   error.hidden = true;
   save.disabled = true;
   try {
-    if (mine.work) save.textContent = "Waiting for the photo";
+    if (mine.work || mine.extras.some(({ file }) => file)) save.textContent = "Waiting for the photo";
     await mine.work; // it might still be on its way
+    await mine.sending;
     if (mine !== draft) return;
     if (mine.unsent) {
       // It's on the screen, so saving without it would look as if it had been kept.
@@ -938,6 +1014,12 @@ form.addEventListener("submit", async (e) => {
       if (mine !== draft) return;
       throw new Error(mine.unsent ? "The photo couldn't be sent, so nothing is saved yet. Check the Wi-Fi and press the button again."
         : "The photo has been sent now. Check the details, then press the button again.");
+    }
+    if (mine.extras.some(({ file }) => file)) {
+      save.textContent = "Sending the photos again";
+      await sendExtras();
+      if (mine !== draft) return;
+      if (mine.extras.some(({ file }) => file)) throw new Error("Some of the photos couldn't be sent, so nothing is saved yet. Check the Wi-Fi and press the button again.");
     }
     save.textContent = "Saving";
     const title = field.title.value.trim();
@@ -961,6 +1043,7 @@ form.addEventListener("submit", async (e) => {
       gaps: unfinished ? [] : mine.gaps,
       box_only: mine.boxOnly,
       ...mine.images,
+      extras: mine.extras.map(({ name }) => name),
       ...Object.fromEntries(Object.entries(pick).map(([name, { value }]) => [name, value])),
       ...(unfinished ? { missing: null } : {}),
       team,

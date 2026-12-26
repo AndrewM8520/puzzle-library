@@ -73,6 +73,13 @@ export function within(width, height, edge) {
   return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
 }
 
+/** For a photo that's kept whole. A long screenshot of a results page has to stay wide enough to read, so
+ *  it's the shorter side that's limited, and then the whole of it to what an iPhone can handle at once. */
+export function sizeToKeep(width, height, short = 2000, area = 12e6) {
+  const scale = Math.min(1, short / Math.min(width, height), Math.sqrt(area / (width * height)));
+  return [Math.max(1, Math.floor(width * scale)), Math.max(1, Math.floor(height * scale))];
+}
+
 export const scaleQuad = (quad, scale) => quad.map(([x, y]) => [x * scale, y * scale]);
 
 /** Drawn in a little towards the middle, so no sliver of table shows along an edge. */
