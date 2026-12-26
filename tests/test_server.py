@@ -51,7 +51,8 @@ def test_editing_changes_only_what_was_sent(client):
     ("pieces", 0), ("pieces", "1000"), ("pieces", True), ("pieces", 10.5), ("rating", 11), ("missing", -1),
     ("seconds", 0), ("shape", "triangle"), ("team", "both"),
     ("finished", "2026-02-30"), ("finished", "20260101"), ("finished", 5),
-    ("link", "javascript:alert(1)"), ("link", "https://a b"), ("color", "red"), ("color", 7),
+    ("link", "javascript:alert(1)"), ("link", "https://a b"), ("link", "http://?"), ("link", "https://a:99999999/"),
+    ("link", "http://[a"), ("color", "red"), ("color", 7),
     ("photo", "../library.db"), ("photo", "a" * 24 + ".jpg"), ("photo", 3),
     ("corners", [[0, 0], [1, 1]]), ("corners", "all of it"), ("gaps", [[0.5]]), ("gaps", [["a", "b"]]),
 ])
@@ -70,6 +71,28 @@ def test_removing_can_be_undone(client):
     assert client.puzzles() == [made]
 
 
+def test_removed_puzzles_are_listed_until_put_back(client):
+    client.add("Harbour")
+    made = client.add("Lake", color="#2b3a80")
+    client.patch(made, deleted=True)
+    with server.connect() as conn:
+        conn.execute("UPDATE puzzles SET deleted_at=? WHERE id=?", (time.time() - 2.5 * DAY, made["id"]))
+    [removed] = client.call("GET", "/api/puzzles")[1]["removed"]
+    assert (removed["title"], removed["color"], removed["days_left"]) == ("Lake", "#2b3a80", 28)
+    client.patch(made, deleted=False)
+    assert client.call("GET", "/api/puzzles")[1]["removed"] == []
+
+
+def test_characters_nobody_can_see_are_left_out(client):
+    made = client.add("Lake\x00 at\ud800 noon", notes="One\nTwo")
+    assert (made["title"], made["notes"]) == ("Lake at noon", "One\nTwo")
+
+
+def test_json_nobody_would_send_is_refused(client):
+    status, _, _ = client.raw("POST", "/api/puzzles", b"[" * 60_000, {"Content-Type": "application/json"})
+    assert status == 400
+
+
 def test_a_puzzle_that_is_not_there(client):
     assert client.patch({"id": "nope"}, title="x") == (404, {"error": "That puzzle is gone"})
 
@@ -86,6 +109,30 @@ def test_the_version_moves_when_something_changes(client):
     assert client.call("GET", "/api/version")[1]["version"] == before
     client.add("Lake")
     assert client.call("GET", "/api/version")[1]["version"] > before
+
+
+def test_saving_without_a_change_does_not_make_every_phone_reload(client):
+    made = client.add("Lake")
+    before = client.call("GET", "/api/version")[1]["version"]
+    client.patch(made)
+    assert client.call("GET", "/api/version")[1]["version"] == before
+
+
+def test_a_phone_never_has_an_old_list_under_a_new_number(client, monkeypatch):
+    """The number has to move after the change is saved, and be read before the list is."""
+    bump, seen = server.bump_version, []
+
+    def look_then_bump():
+        with server.connect() as conn:
+            seen.append(conn.execute("SELECT count(*) FROM puzzles").fetchone()[0])
+        bump()
+    monkeypatch.setattr(server, "bump_version", look_then_bump)
+    client.add("Lake")
+    assert seen == [1]
+
+    before = server._version["n"]
+    monkeypatch.setattr(server, "row_to_dict", lambda row: bump() or dict(row))  # a change while it's being listed
+    assert server.list_puzzles()["version"] == before
 
 
 # ------------------------------------------------------------------ photos
@@ -196,11 +243,30 @@ def test_other_websites_cannot_add_or_upload(client):
 @pytest.mark.parametrize("host, fine", [
     ("192.168.1.20:8086", True), ("100.101.102.103:8086", True), ("[fd7a::1]:8086", True), ("localhost:8086", True),
     ("truenas", True), ("truenas.local:8086", True), ("truenas.tail1234.ts.net", True), ("puzzles.example.com", True),
-    ("evil.example.net", False), ("192.168.1.20.evil.com", False), ("", False),
+    ("evil.example.net", False), ("192.168.1.20.evil.com", False), ("", False), ("[bad", False),
 ])
 def test_only_answers_to_its_own_addresses(client, monkeypatch, host, fine):
     monkeypatch.setenv("ALLOWED_HOSTS", "other.test, puzzles.example.com")
     assert client.raw("GET", "/api/version", headers={"Host": host})[0] == (200 if fine else 403)
+
+
+@pytest.mark.parametrize("origin, fine", [
+    (None, True), ("http://localhost:8086", True), ("https://LOCALHOST:8086", True),
+    ("http://evil.example.net", False), ("http://localhost:9000", False), ("null", False),
+])
+def test_changes_only_come_from_its_own_page(client, origin, fine):
+    headers = {"Host": "localhost:8086", "Content-Type": "application/json"} | ({"Origin": origin} if origin else {})
+    assert client.raw("POST", "/api/puzzles", b'{"title": "Lake"}', headers)[0] == (201 if fine else 403)
+    assert len(client.puzzles()) == fine
+
+
+def test_a_crowd_of_phones_is_let_in(client):
+    """Python's own limit is 5 at once, which is fewer than one screen of boxes."""
+    assert server.Server.request_queue_size >= 100
+
+
+def test_it_does_not_say_which_python_it_runs_on(client):
+    assert "Python" not in client.raw("GET", "/")[1]["Server"]
 
 
 def test_only_its_own_files_are_served(client):

@@ -20,6 +20,7 @@ API = "https://api.anthropic.com/v1/messages"
 READ_MODEL = os.environ.get("READ_MODEL") or "claude-sonnet-5-6"
 LINK_MODEL = os.environ.get("LINK_MODEL") or "claude-haiku-5-5"
 TRIES = 3
+LIMIT = 50  # seconds for everything, tries included. An iPhone gives up on a page's request after 60.
 
 
 class CantRead(Exception):
@@ -32,8 +33,8 @@ def ready():
 
 # --------------------------------------------------------------------------- talking to Claude
 
-def ask(body, timeout=90):
-    """Send one request and return the reply, trying again if Claude is only busy."""
+def ask(body, until):
+    """Send one request and return the reply, trying again if Claude is only busy and there's time."""
     if not ready():
         raise CantRead("Reading boxes isn't set up, so type the details in")
     request = urllib.request.Request(API, data=json.dumps(body).encode(), headers={
@@ -43,7 +44,7 @@ def ask(body, timeout=90):
     })
     for attempt in range(1, TRIES + 1):
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with urllib.request.urlopen(request, timeout=max(1, until - time.monotonic())) as response:
                 reply = json.load(response)
             break
         except urllib.error.HTTPError as e:
@@ -56,9 +57,10 @@ def ask(body, timeout=90):
                 raise CantRead("Claude couldn't take that photo. Type the details in for now") from None
         except (OSError, ValueError) as e:
             log(f"Couldn't reach Claude: {e!r}")
-        if attempt == TRIES:
+        pause = 2 ** attempt
+        if attempt == TRIES or time.monotonic() + pause > until - 5:  # too little left to be worth it
             raise CantRead("Claude isn't answering. Type the details in, or try again later")
-        time.sleep(2 ** attempt)
+        time.sleep(pause)
     used = reply.get("usage", {})
     log(f"{reply.get('model')}: {used.get('input_tokens')} tokens in, {used.get('output_tokens')} out")
     return reply
@@ -141,7 +143,7 @@ def read_box(jpeg, brands, themes):
             {"type": "text", "text": PROMPT.format(
                 width=width, height=height, brands=", ".join(brands) or "(none yet)")},
         ]}],
-    })
+    }, time.monotonic() + LIMIT)
     try:
         if reply["stop_reason"] != "end_turn":
             raise ValueError(reply["stop_reason"])
@@ -194,8 +196,9 @@ def find_link(title, brand, pieces):
                       "no result is clearly this puzzle."}],
     }
     found = set()
+    until = time.monotonic() + LIMIT
     for _ in range(3):
-        reply = ask(body)
+        reply = ask(body, until)
         for block in reply["content"]:
             if block["type"] == "web_search_tool_result" and isinstance(block["content"], list):
                 found.update(r["url"] for r in block["content"] if r.get("type") == "web_search_result")

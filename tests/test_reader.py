@@ -113,6 +113,15 @@ def test_a_busy_moment_is_tried_again(claude):
     assert len(fake.asked) == 2
 
 
+def test_it_gives_up_before_the_phone_does(claude, monkeypatch):
+    clock = iter([0, 0, 46, 46])  # the first try takes 46 of the 50 seconds
+    monkeypatch.setattr(reader.time, "monotonic", lambda: next(clock))
+    fake = claude(TimeoutError(), box())
+    with pytest.raises(reader.CantRead, match="isn't answering"):
+        reader.read_box(jpeg(), [], THEMES)
+    assert len(fake.asked) == 1
+
+
 def test_nothing_is_sent_without_a_key(claude, monkeypatch):
     fake = claude()
     monkeypatch.delenv("ANTHROPIC_API_KEY")

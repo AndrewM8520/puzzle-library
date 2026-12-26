@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import signal
@@ -19,6 +20,7 @@ import sqlite3
 import sys
 import threading
 import time
+import unicodedata
 import urllib.parse
 import uuid
 from datetime import date, datetime
@@ -47,6 +49,7 @@ CONTENT_TYPES = {
     ".webmanifest": "application/manifest+json",
     ".jpg": "image/jpeg",
     ".png": "image/png",
+    ".svg": "image/svg+xml",
 }
 CSP = "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
@@ -124,6 +127,8 @@ def init_db():
 
 
 def bump_version():
+    """Call this once a change is committed. Any sooner and a phone could fetch the old list under the
+    new number, and never know it had missed something."""
     _version["n"] = max(_version["n"] + 1, int(time.time() * 1000))
 
 
@@ -138,15 +143,25 @@ def row_to_dict(row):
 
 
 def list_puzzles():
+    version = _version["n"]  # before the list, so a change made meanwhile gets fetched next time
     with connect() as conn:
         rows = conn.execute("SELECT * FROM puzzles WHERE deleted_at IS NULL ORDER BY finished DESC, created_at DESC")
         puzzles = [row_to_dict(r) for r in rows]
+        rows = conn.execute("SELECT id, title, thumb, color, deleted_at FROM puzzles WHERE deleted_at IS NOT NULL "
+                            "ORDER BY deleted_at DESC")
+        removed = [{**dict(r), "days_left": days_left(r["deleted_at"])} for r in rows]
     return {
-        "version": _version["n"],
+        "version": version,
         "reading": reader.ready(),
         "themes": known("theme", THEMES),
         "puzzles": puzzles,
+        "removed": removed,
     }
+
+
+def days_left(deleted_at):
+    """Until a removed puzzle goes for good."""
+    return max(1, math.ceil(KEEP_REMOVED - (time.time() - deleted_at) / DAY))
 
 
 def known(column, start=()):
@@ -171,6 +186,8 @@ TEXT = {"title": 150, "brand": 60, "theme": 40, "event": 100, "members": 200, "n
         "to_check": 300}
 NUMBERS = {"pieces": (1, 60_000), "rating": (1, 10), "missing": (0, 999), "seconds": (1, 359_999)}
 CHOICES = {"shape": ("", "standard", "panoramic", "round", "3d"), "team": ("", "solo", "team")}
+SAID = {"pieces": "The number of pieces", "rating": "The rating", "missing": "The number of missing pieces",
+        "seconds": "The time in seconds"}
 FLAGS = ("unfinished", "competition", "box_only")
 IMAGES = ("photo", "picture", "thumb")
 POINTS = {"corners": 4, "gaps": 200}
@@ -180,12 +197,21 @@ def clean_text(key, val):
     val = "" if val is None else val
     if not isinstance(val, str):
         raise BadRequest(f"{key} must be text")
-    val = val.strip()
+    # Half a character, or one nobody can see, can't have been typed and can't always be saved
+    val = "".join(c for c in val if c in "\n\t" or unicodedata.category(c) not in ("Cc", "Cs")).strip()
     if len(val) > TEXT[key]:
         raise BadRequest(f"{key} is too long (max {TEXT[key]} characters)")
-    if key == "link" and val and not re.match(r"https?://[^\s]+$", val, re.I):
-        raise BadRequest("The link must start with http:// or https://")
+    if key == "link" and val and not is_web_page(val):
+        raise BadRequest("The link must be a web address that starts with http:// or https://")
     return val
+
+
+def is_web_page(link):
+    try:
+        parts = urllib.parse.urlsplit(link)
+        return bool(re.fullmatch(r"https?://\S+", link, re.I) and parts.hostname and (parts.port or 1))
+    except ValueError:  # brackets that don't match, or a port that can't be one
+        return False
 
 
 def clean_number(key, val):
@@ -193,7 +219,7 @@ def clean_number(key, val):
         return None
     low, high = NUMBERS[key]
     if type(val) is not int or not low <= val <= high:
-        raise BadRequest(f"{key} must be a whole number from {low} to {high}")
+        raise BadRequest(f"{SAID[key]} must be a whole number from {low:,} to {high:,}")
     return val
 
 
@@ -272,8 +298,9 @@ def create_puzzle(data):
         # The names come from the code above, never from the request.
         columns, marks = ", ".join(row), ", ".join("?" * len(row))
         conn.execute(f"INSERT INTO puzzles ({columns}) VALUES ({marks})", tuple(row.values()))
-        bump_version()
-        return row_to_dict(get_puzzle(conn, row["id"]))
+        made = row_to_dict(get_puzzle(conn, row["id"]))
+    bump_version()
+    return made
 
 
 def update_puzzle(puzzle_id, data):
@@ -289,8 +316,10 @@ def update_puzzle(puzzle_id, data):
             columns = ", ".join(f"{name}=?" for name in changes)
             conn.execute(f"UPDATE puzzles SET {columns} WHERE id=?", (*changes.values(), puzzle_id))
             set_aside(conn, [before[key] for key in IMAGES if changes.get(key, before[key]) != before[key]])
-            bump_version()
-        return row_to_dict(get_puzzle(conn, puzzle_id))
+        after = row_to_dict(get_puzzle(conn, puzzle_id))
+    if changes:
+        bump_version()
+    return after
 
 
 def save_photo(body):
@@ -324,6 +353,8 @@ def purge_removed():
         for row in rows:
             conn.execute("DELETE FROM puzzles WHERE id=?", (row["id"],))
             set_aside(conn, [row[key] for key in IMAGES])
+    if rows:
+        bump_version()
 
 
 def purge_spare_images():
@@ -377,7 +408,10 @@ def host_allowed(header):
 
     There's no login, so without this a website could point its own name at the NAS and have a
     visitor's browser use the library as if it were part of that site (DNS rebinding)."""
-    host = urllib.parse.urlsplit("//" + (header or "")).hostname or ""
+    try:
+        host = urllib.parse.urlsplit("//" + (header or "")).hostname or ""
+    except ValueError:
+        return False
     extra = os.environ.get("ALLOWED_HOSTS", "").lower().replace(",", " ").split()
     if "." not in host or host in extra:
         return bool(host)
@@ -390,8 +424,20 @@ def host_allowed(header):
     return True
 
 
+def from_this_page(origin, host):
+    """Browsers say which site a change comes from. Things that aren't browsers don't, and that's fine."""
+    return not origin or origin.lower().partition("://")[2] == (host or "").lower()
+
+
+class Server(ThreadingHTTPServer):
+    # Every picture is its own connection, and Python only lets 5 wait. With two phones opening the
+    # cupboard together the rest were turned away: boxes with no picture, or no page at all.
+    request_queue_size = 128
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PuzzleLibrary"
+    sys_version = ""  # nobody needs to know which Python this is
     timeout = 30  # so a phone that drops off the Wi-Fi mid-request doesn't hold a thread forever
 
     def log_request(self, code="-", size="-"):
@@ -406,6 +452,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")  # other sites can't show the photos
         self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         if self.command != "HEAD":
@@ -445,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
     def read_json(self):
         try:
             data = json.loads(self.read_body("application/json", MAX_BODY_BYTES))
-        except ValueError:
+        except (ValueError, RecursionError):
             raise BadRequest("Invalid JSON") from None
         if not isinstance(data, dict):
             raise BadRequest("Expected a JSON object")
@@ -461,6 +508,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not host_allowed(self.headers.get("Host")):
                 self.send_error_json(403, "To use this address, add it to ALLOWED_HOSTS")
+            elif method != "GET" and not from_this_page(self.headers.get("Origin"), self.headers.get("Host")):
+                self.send_error_json(403, "Changes can only be made from the library's own page")
             elif path.startswith("/api/"):
                 self.api(method, path)
             elif method != "GET":
@@ -510,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(host, port):
     init_db()
-    return ThreadingHTTPServer((host, port), Handler)
+    return Server((host, port), Handler)
 
 
 def main():
