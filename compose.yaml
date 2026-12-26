@@ -1,0 +1,32 @@
+# Paste into TrueNAS: Apps -> Discover Apps -> (three dots) -> Install via YAML
+# Replace POOL with your pool's name in both paths. See docs/setup.md for the folders it needs.
+services:
+  puzzle-library:
+    image: python:3.13-alpine    # nothing to build, the app has no dependencies
+    container_name: puzzle-library
+    restart: unless-stopped
+    user: "568:568"              # TrueNAS's built-in "apps" user
+    working_dir: /app
+    command: ["python", "-u", "server.py"]
+    environment:
+      DATA_DIR: /data
+      PORT: "8086"
+      TZ: Australia/Sydney
+      PYTHONDONTWRITEBYTECODE: "1"
+      # Optional: a key from platform.claude.com, so boxes are read from the photo.
+      # Put it in here on the NAS, never in a copy of this file that goes to GitHub.
+      ANTHROPIC_API_KEY: ""
+    ports:
+      - "8086:8086"
+    volumes:
+      - /mnt/POOL/puzzle-library/app:/app:ro
+      - /mnt/POOL/puzzle-library/data:/data
+    # It only ever writes to /data and never needs extra rights
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8086/api/version', timeout=4)"]
+      interval: 60s
+      timeout: 5s
+      start_period: 10s
